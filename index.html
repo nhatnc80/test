@@ -2,91 +2,108 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Subject Manager</title>
+  <title>Subject CRUD</title>
 </head>
 <body>
 
   <h2>Subject Management</h2>
 
-  <form id="subjectForm">
+  <form id="form">
     <label>Subject ID:</label><br>
     <input type="number" id="subject_id" required><br><br>
 
-    <label>Subject Name:</label><br>
+    <label>Name:</label><br>
     <input type="text" id="name" required><br><br>
 
     <button type="button" onclick="loadSubject()">Load</button>
-    <button type="submit">Save (Insert / Update)</button>
+    <button type="submit">Save</button>
   </form>
 
-  <p id="message"></p>
+  <p id="msg"></p>
 
   <script type="module">
     import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
 
-    const supabaseUrl = "https://kisogvsqpimhlqidkekf.supabase.co";
+    // 🔑 CONFIG
+    const supabase = createClient(
+      const supabaseUrl = "https://kisogvsqpimhlqidkekf.supabase.co";
     const supabaseKey = "sb_publishable_nDW5RCRQYvaZ0-oEQci9jQ_fuwA3i2A";
-    const supabase = createClient(supabaseUrl, supabaseKey);
 
-    const form = document.getElementById("subjectForm");
+    );
 
-    // LOAD dữ liệu theo ID
+    const msg = document.getElementById("msg");
+
+    // 📥 LOAD SUBJECT
     window.loadSubject = async () => {
-      const subject_id = document.getElementById("subject_id").value;
+      const id = document.getElementById("subject_id").value;
+
+      if (!id) {
+        msg.innerText = "Nhập subject_id trước!";
+        return;
+      }
 
       const { data, error } = await supabase
         .from("subject")
         .select("*")
-        .eq("subject_id", subject_id)
+        .eq("subject_id", id)
         .maybeSingle();
 
       if (error) {
-        document.getElementById("message").innerText = "Error: " + error.message;
-      } else if (data) {
+        msg.innerText = "Error: " + error.message;
+        return;
+      }
+
+      if (data) {
         document.getElementById("name").value = data.name;
-        document.getElementById("message").innerText = "Loaded!";
+        msg.innerText = "Đã load dữ liệu";
       } else {
-        document.getElementById("message").innerText = "Not found → sẽ tạo mới nếu lưu";
+        msg.innerText = "Không tồn tại → sẽ tạo mới";
       }
     };
 
-    // INSERT hoặc UPDATE
-    form.addEventListener("submit", async (e) => {
+    // 💾 SAVE (INSERT hoặc UPDATE)
+    document.getElementById("form").addEventListener("submit", async (e) => {
       e.preventDefault();
 
       const subject_id = parseInt(document.getElementById("subject_id").value);
-      const name = document.getElementById("name").value;
+      const name = document.getElementById("name").value.trim();
 
-      // Kiểm tra tồn tại chưa
+      if (!subject_id || !name) {
+        msg.innerText = "Thiếu dữ liệu!";
+        return;
+      }
+
+      // kiểm tra tồn tại
       const { data: existing } = await supabase
         .from("subject")
-        .select("*")
+        .select("subject_id")
         .eq("subject_id", subject_id)
         .maybeSingle();
 
       let result;
 
       if (existing) {
-        // UPDATE
+        // 🔄 UPDATE
         result = await supabase
           .from("subject")
-          .update({ name: name })
+          .update({ name })
           .eq("subject_id", subject_id);
       } else {
-        // INSERT
+        // ➕ INSERT
         result = await supabase
           .from("subject")
-          .insert([{ subject_id: subject_id, name: name }]);
+          .insert([{ subject_id, name }]);
       }
 
       if (result.error) {
-        document.getElementById("message").innerText = "Error: " + result.error.message;
+        msg.innerText = "Error: " + result.error.message;
       } else {
-        document.getElementById("message").innerText = existing
-          ? "Update successful!"
-          : "Insert successful!";
+        msg.innerText = existing
+          ? "✅ Update thành công"
+          : "✅ Thêm mới thành công";
       }
     });
+
   </script>
 
 </body>
