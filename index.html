@@ -2,108 +2,87 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Subject CRUD</title>
+  <title>Add Subject</title>
+
+  <style>
+    body {
+      font-family: Arial;
+      max-width: 500px;
+      margin: 50px auto;
+    }
+    input, button {
+      padding: 10px;
+      width: 100%;
+      margin-top: 10px;
+    }
+    button {
+      cursor: pointer;
+    }
+    #msg {
+      margin-top: 15px;
+      font-weight: bold;
+    }
+  </style>
 </head>
 <body>
 
-  <h2>Subject Management</h2>
+  <h2>➕ Add New Subject</h2>
 
   <form id="form">
-    <label>Subject ID:</label><br>
-    <input type="number" id="subject_id" required><br><br>
+    <label>Subject Name:</label>
+    <input type="text" id="name" placeholder="Enter subject name..." required>
 
-    <label>Name:</label><br>
-    <input type="text" id="name" required><br><br>
-
-    <button type="button" onclick="loadSubject()">Load</button>
     <button type="submit">Save</button>
   </form>
 
-  <p id="msg"></p>
+  <div id="msg"></div>
 
   <script type="module">
     import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
 
-    // 🔑 CONFIG
+    // 🔑 CONFIG (THAY THẬT)
     const supabase = createClient(
-      const supabaseUrl = "https://kisogvsqpimhlqidkekf.supabase.co";
-    const supabaseKey = "sb_publishable_nDW5RCRQYvaZ0-oEQci9jQ_fuwA3i2A";
-
+      "https://kisogvsqpimhlqidkekf.supabase.co",
+      "sb_publishable_nDW5RCRQYvaZ0-oEQci9jQ_fuwA3i2A"
     );
 
+    const form = document.getElementById("form");
     const msg = document.getElementById("msg");
 
-    // 📥 LOAD SUBJECT
-    window.loadSubject = async () => {
-      const id = document.getElementById("subject_id").value;
-
-      if (!id) {
-        msg.innerText = "Nhập subject_id trước!";
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from("subject")
-        .select("*")
-        .eq("subject_id", id)
-        .maybeSingle();
-
-      if (error) {
-        msg.innerText = "Error: " + error.message;
-        return;
-      }
-
-      if (data) {
-        document.getElementById("name").value = data.name;
-        msg.innerText = "Đã load dữ liệu";
-      } else {
-        msg.innerText = "Không tồn tại → sẽ tạo mới";
-      }
-    };
-
-    // 💾 SAVE (INSERT hoặc UPDATE)
-    document.getElementById("form").addEventListener("submit", async (e) => {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
 
-      const subject_id = parseInt(document.getElementById("subject_id").value);
-      const name = document.getElementById("name").value.trim();
+      const nameInput = document.getElementById("name");
+      const name = nameInput.value.trim();
 
-      if (!subject_id || !name) {
-        msg.innerText = "Thiếu dữ liệu!";
+      // ✅ VALIDATE
+      if (!name) {
+        msg.innerText = "⚠️ Name không được để trống";
+        msg.style.color = "red";
         return;
       }
 
-      // kiểm tra tồn tại
-      const { data: existing } = await supabase
+      msg.innerText = "⏳ Đang lưu...";
+      msg.style.color = "black";
+
+      // ✅ INSERT (CHUẨN SUPABASE)
+      const { data, error } = await supabase
         .from("subject")
-        .select("subject_id")
-        .eq("subject_id", subject_id)
-        .maybeSingle();
+        .insert([{ name }]);
 
-      let result;
-
-      if (existing) {
-        // 🔄 UPDATE
-        result = await supabase
-          .from("subject")
-          .update({ name })
-          .eq("subject_id", subject_id);
-      } else {
-        // ➕ INSERT
-        result = await supabase
-          .from("subject")
-          .insert([{ subject_id, name }]);
+      if (error) {
+        msg.innerText = "❌ Error: " + error.message;
+        msg.style.color = "red";
+        return;
       }
 
-      if (result.error) {
-        msg.innerText = "Error: " + result.error.message;
-      } else {
-        msg.innerText = existing
-          ? "✅ Update thành công"
-          : "✅ Thêm mới thành công";
-      }
+      // ✅ SUCCESS
+      msg.innerText = "✅ Thêm môn học thành công!";
+      msg.style.color = "green";
+
+      // reset form
+      nameInput.value = "";
     });
-
   </script>
 
 </body>
