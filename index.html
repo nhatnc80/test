@@ -1,89 +1,183 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Add Subject</title>
+/**
+ * 1. Hàm khởi tạo giao diện và nhận thông tin học sinh từ URL
+ */
+function doGet(e) {
+  const studentEmail = e.parameter.email || "Khách";
+  const studentId = e.parameter.id || "0";
 
-  <style>
-    body {
-      font-family: Arial;
-      max-width: 500px;
-      margin: 50px auto;
-    }
-    input, button {
-      padding: 10px;
-      width: 100%;
-      margin-top: 10px;
-    }
-    button {
-      cursor: pointer;
-    }
-    #msg {
-      margin-top: 15px;
-      font-weight: bold;
-    }
-  </style>
-</head>
-<body>
+  var tmp = HtmlService.createTemplateFromFile('index');
+  tmp.studentEmail = studentEmail;
+  tmp.studentId = studentId;
+  
+  return tmp.evaluate()
+    .setTitle('AI Video Reviewer - Cổng học liệu')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
 
-  <h2>➕ Add New Subject</h2>
+/**
+ * 2. Hàm chính xử lý Video, gọi Gemini (Cơ chế Dự phòng 3 Model) và đẩy sang Supabase
+ */
+function processVideo(fileData, fileName, studentId, studentEmail, lessonId) {
+  const GEMINI_API_KEY = 'AIzaSyAyxqd-8K2xp5_7HywCbI3YnBsyNrqr2JI'; 
+  const FOLDER_ID = '1zRSY-6Ub1Kgx-DGNrjqVrz6D5jylYfPG';
+  
+  // Danh sách các model dự phòng (Ưu tiên Flash vì tốc độ xử lý video nhanh)
+  const AI_MODELS = [
+    "gemini-flash-latest",
+    "gemini-1.5-flash-latest", 
+    "gemini-1.5-flash", 
+    "gemini-2.0-flash-exp"
+  ];
 
-  <form id="form">
-    <label>Subject Name:</label>
-    <input type="text" id="name" placeholder="Enter subject name..." required>
+  const lessonMap = {
+    "101": "Lịch sử ra đời và phát triển môn cầu lông", "102": "Một số điều luật trong thi đấu cầu lông",
+    "201": "Kỹ thuật di chuyển đơn bước", "202": "Kỹ thuật di chuyển đa bước",
+    "301": "Kỹ thuật đánh cầu thấp thuận tay", "302": "Kỹ thuật đánh cầu thấp trái tay",
+    "303": "Di chuyển tiến đánh cầu thấp tay", "304": "Di chuyển ngang đánh cầu thấp tay",
+    "401": "Kỹ thuật giao cầu thuận tay", "402": "Kỹ thuật giao cầu trái tay",
+    "501": "Kỹ thuật đánh cầu cao thuận tay", "502": "Di chuyển lùi đánh cầu cao thuận tay",
+    "503": "Di chuyển ngang đánh cầu cao thuận tay", "601": "Kỹ thuật đập cầu thuận tay",
+    "602": "Di chuyển lùi đập cầu thuận tay", "603": "Phối hợp di chuyển ngang đập cầu thuận tay"
+  };
+  
+  const lessonName = lessonMap[lessonId] || "Kỹ thuật cầu lông cơ bản";
 
-    <button type="submit">Save</button>
-  </form>
+  try {
+    // --- A. LƯU VIDEO VÀO GOOGLE DRIVE ---
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    const contentType = fileData.substring(5, fileData.indexOf(';'));
+    const base64Content = fileData.split(',')[1];
+    const blob = Utilities.newBlob(Utilities.base64Decode(base64Content), contentType, fileName);
+    const file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    const driveUrl = file.getUrl();
+    
+    // --- B. GỬI VIDEO SANG GEMINI AI VỚI CƠ CHẾ DỰ PHÒNG ---
+    let aiFeedbackRaw = "";
+    let success = false;
+    let lastError = "";
 
-  <div id="msg"></div>
+    const promptText = `Bạn là giáo viên Thể dục chuyên nghiệp. Hãy phân tích kỹ thuật "${lessonName}" trong video của học sinh. 
+    Trả về kết quả theo định dạng JSON chính xác như sau:
+    {
+      "score": (số từ 1 đến 10),
+"comment": "nội dung nhận xét chi tiết về tư thế chân, tay và cách khắc phục lỗi sai"
+    }`;
 
-  <script type="module">
-    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+    // Vòng lặp thử từng model nếu model trước đó thất bại
+    for (let modelName of AI_MODELS) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
+        const payload = {
+          "contents": [{
+            "parts": [
+              {"text": promptText},
+              {"inline_data": { "mime_type": contentType, "data": base64Content }}
+            ]
+          }],
+          "generationConfig": { "response_mime_type": "application/json" }
+        };
 
-    // 🔑 CONFIG (THAY THẬT)
-    const supabase = createClient(
-      "https://kisogvsqpimhlqidkekf.supabase.co",
-      "sb_publishable_nDW5RCRQYvaZ0-oEQci9jQ_fuwA3i2A"
-    );
+        const response = UrlFetchApp.fetch(url, {
+          "method": "post",
+          "contentType": "application/json",
+          "payload": JSON.stringify(payload),
+          "muteHttpExceptions": true 
+        });
 
-    const form = document.getElementById("form");
-    const msg = document.getElementById("msg");
-
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-
-      const nameInput = document.getElementById("name");
-      const name = nameInput.value.trim();
-
-      // ✅ VALIDATE
-      if (!name) {
-        msg.innerText = "⚠️ Name không được để trống";
-        msg.style.color = "red";
-        return;
+        const result = JSON.parse(response.getContentText());
+        
+        if (result.candidates && result.candidates[0].content) {
+          aiFeedbackRaw = result.candidates[0].content.parts[0].text;
+          success = true;
+          Logger.log(`Thành công với model: ${modelName}`);
+          break; // Thoát vòng lặp khi thành công
+        } else {
+          lastError = `Model ${modelName} lỗi: ` + response.getContentText();
+          Logger.log(lastError);
+        }
+      } catch (err) {
+        lastError = `Lỗi kết nối tới ${modelName}: ` + err.toString();
+        Logger.log(lastError);
       }
+    }
 
-      msg.innerText = "⏳ Đang lưu...";
-      msg.style.color = "black";
+    if (!success) return "Lỗi: Tất cả các Model AI đều đang bận. Các em hãy thử lại sau ít phút!";
 
-      // ✅ INSERT (CHUẨN SUPABASE)
-      const { data, error } = await supabase
-        .from("subject")
-        .insert([{ name }]);
+    // Giải mã JSON từ AI
+    const parsedRes = JSON.parse(aiFeedbackRaw);
+    const aiScore = parsedRes.score || 0;
+    const aiComment = parsedRes.comment || "Không có nhận xét.";
 
-      if (error) {
-        msg.innerText = "❌ Error: " + error.message;
-        msg.style.color = "red";
-        return;
-      }
+    // --- C. ĐẨY DỮ LIỆU SANG SUPABASE (Sử dụng RPC) ---
+    const supabaseData = {
+      "student_id": parseInt(studentId),
+      "lesson_id": parseInt(lessonId),
+      "video_url": driveUrl,
+      "summary": aiComment,
+      "score": aiScore
+    };
 
-      // ✅ SUCCESS
-      msg.innerText = "✅ Thêm môn học thành công!";
-      msg.style.color = "green";
+    saveToSupabase(supabaseData);
 
-      // reset form
-      nameInput.value = "";
-    });
-  </script>
+    return "⭐ Điểm: " + aiScore + "/10\n\n📝 Nhận xét: " + aiComment; 
 
-</body>
-</html>
+  } catch (e) {
+    Logger.log("Lỗi hệ thống: " + e.toString());
+    return "Lỗi hệ thống: " + e.toString();
+  }
+}
+
+/**
+ * 3. Hàm gửi dữ liệu tới Supabase qua RPC
+ */
+function saveToSupabase(data) {
+  // 1. URL trỏ thẳng vào bảng submissions
+  const url = "https://kisogvsqpimhlqidkekf.supabase.co";
+  
+  // 2. Secret Key (Service Role) để đi xuyên tường RLS
+  const key = "sb_publishable_nDW5RCRQYvaZ0-oEQci9jQ_fuwA3i2A"; 
+
+  // 3. Chuẩn bị dữ liệu (Lưu ý: Tên cột phải viết THƯỜNG giống hệt trong Supabase)
+  const payload = {
+    "student_id": parseInt(data.student_id) || 0,
+    "lesson_id": parseInt(data.lesson_id) || 0,
+    "video_url": String(data.video_url || ""),
+"summary": String(data.summary || "AI không có nhận xét"),
+    "score": parseFloat(data.score) || 0,
+    "status": "completed"
+  };
+
+  const options = {
+    "method": "post",
+    "headers": {
+      "apikey": key,
+      "Authorization": "Bearer " + key,
+      "Content-Type": "application/json",
+      "Prefer": "return=minimal" // Yêu cầu Supabase phản hồi nhanh, không cần trả về dữ liệu vừa lưu
+    },
+    "payload": JSON.stringify(payload),
+    "muteHttpExceptions": true 
+  };
+
+  try {
+    const response = UrlFetchApp.fetch(url, options);
+    const resCode = response.getResponseCode();
+    
+    // Ghi log để thầy theo dõi trong mục "Trình thực thi"
+    Logger.log("--- KẾT QUẢ NỘP BÀI HDC ---");
+    Logger.log("Mã phản hồi (Status Code): " + resCode);
+    Logger.log("Nội dung từ Supabase: " + response.getContentText());
+
+    // Trong REST API, mã 201 là "Created" (Đã tạo thành công)
+    if (resCode === 201 || resCode === 200 || resCode === 204) {
+      return "OK";
+    } else {
+      return "Lỗi nộp bài: " + response.getContentText();
+    }
+  } catch (e) {
+    Logger.log("Lỗi kết nối nghiêm trọng: " + e.toString());
+    return "Error: " + e.toString();
+  }
+}
